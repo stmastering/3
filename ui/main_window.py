@@ -35,9 +35,9 @@ class MainWindow(QMainWindow):
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
 
-        open_action = QAction("Открыть", self)
-        open_action.triggered.connect(self.open_image)
-        toolbar.addAction(open_action)
+        self.open_action = QAction("Открыть", self)
+        self.open_action.triggered.connect(self.open_image)
+        toolbar.addAction(self.open_action)
         self.process_action = QAction("Обработать", self)
         self.process_action.triggered.connect(self.process_image)
         toolbar.addAction(self.process_action)
@@ -48,9 +48,9 @@ class MainWindow(QMainWindow):
         save_action = QAction("Сохранить", self)
         save_action.triggered.connect(self.save_image)
         toolbar.addAction(save_action)
-        batch_action = QAction("Пакетная обработка", self)
-        batch_action.triggered.connect(self.start_batch)
-        toolbar.addAction(batch_action)
+        self.batch_action = QAction("Пакетная обработка", self)
+        self.batch_action.triggered.connect(self.start_batch)
+        toolbar.addAction(self.batch_action)
 
         root = QWidget()
         layout = QHBoxLayout(root)
@@ -143,6 +143,10 @@ class MainWindow(QMainWindow):
             return
         self.original = image
         self.result = None
+        self.last_skin_mask = None
+        self.last_defect_mask = None
+        self.mask_skin.setChecked(False)
+        self.mask_defects.setChecked(False)
         self.source_path = path
         self.preview.set_bgr(image)
         self.info.setText(f"{path.name} · {image.shape[1]} × {image.shape[0]}")
@@ -160,7 +164,7 @@ class MainWindow(QMainWindow):
     def process_image(self) -> None:
         if self.original is None or (self.worker is not None and self.worker.isRunning()):
             return
-        self.process_action.setEnabled(False)
+        self._set_busy(True)
         self.statusBar().showMessage("Обработка…")
         self.worker = ProcessWorker(
             image=self.original.copy(), params=self._processing_params(),
@@ -179,12 +183,12 @@ class MainWindow(QMainWindow):
         status = f"Обнаружено лиц: {face_count}" if face_count else "Лицо не распознано — ретушь не применена"
         self.info.setText(status)
         self.statusBar().showMessage("Обработка завершена")
-        self.process_action.setEnabled(True)
+        self._set_busy(False)
 
     def _on_worker_failed(self, message: str) -> None:
         QMessageBox.critical(self, "Ошибка обработки", message)
         self.statusBar().showMessage("Обработка не выполнена")
-        self.process_action.setEnabled(True)
+        self._set_busy(False)
 
     def start_batch(self) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -193,6 +197,7 @@ class MainWindow(QMainWindow):
         if not folder:
             return
         self.progress.setValue(0)
+        self._set_busy(True)
         self.statusBar().showMessage("Пакетная обработка…")
         self.worker = ProcessWorker(
             folder=Path(folder), params=self._processing_params(),
@@ -208,11 +213,17 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Обработка {current}/{total}: {filename}")
 
     def _on_batch_done(self, output_dir: str, succeeded: int, failed: int) -> None:
+        self._set_busy(False)
         self.statusBar().showMessage(f"Готово: {succeeded}, ошибок: {failed}")
         QMessageBox.information(
             self, "Пакетная обработка",
             f"Успешно: {succeeded}\\nОшибок: {failed}\\nРезультаты: {output_dir}"
         )
+    def _set_busy(self, busy: bool) -> None:
+        self.open_action.setEnabled(not busy)
+        self.process_action.setEnabled(not busy)
+        self.batch_action.setEnabled(not busy)
+
     def show_original(self, checked: bool) -> None:
         if self.original is not None:
             self.preview.set_bgr(self.original if checked or self.result is None else self.result)
