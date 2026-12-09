@@ -9,8 +9,8 @@ Expected path: `detector/face_detection_yunet_2023mar.onnx`
 Upstream: https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
 
 The OpenCV Zoo model directory is MIT licensed. Retain its license and
-attribution when redistributing. Obtain the actual ONNX model file from the
-upstream repository/LFS, not a Git LFS pointer.
+attribution when redistributing. The setup script downloads the actual Git LFS object through the media endpoint
+and verifies its SHA-256 (`8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`).
 
 ## Face parser — BiSeNet ResNet18 v2
 
