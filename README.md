@@ -51,24 +51,27 @@ Build Windows x64 onedir distribution:
 build.bat
 ```
 
-The build output is placed in `dist/RetouchStudio/`. The two verified ONNX
-models are included from the local `models/` folder.
+The build output is placed in `dist/RetouchStudio/`. All three SHA-256-verified
+ONNX models and the third-party license notices are bundled from the local
+`models/` and `licenses/` folders.
 
 ## Model licensing and provenance
 
 - **YuNet:** OpenCV Zoo model directory is MIT licensed. The exact model is
   pinned by SHA-256 in `tools/download_models.py`. Include its upstream
-  MIT notice when redistributing.
+  MIT notice when redistributing; it is bundled in `licenses/YUNET-MIT.txt`.
 - **BiSeNet implementation:** MIT. Released ResNet18 v2 ONNX weights were
   trained on CelebAMask-HQ. The upstream project explicitly states that
   CelebAMask-HQ is for non-commercial research purposes only. This matches
   this personal/educational project; do not use the weights commercially.
   The exact ONNX release is pinned by SHA-256 in `tools/download_models.py`.
+  The full code MIT notice is bundled in `licenses/BISENET-MIT.txt`.
 - **OpenCV:** Apache-2.0.
 - **ONNX Runtime:** MIT.
 - **LaMa ONNX:** Apache-2.0 model/export from Carve, pinned to a Hugging Face
   revision and SHA-256 in `tools/download_models.py`. Loaded only when a face
   crop contains a large defect component. The model file is about 208 MB.
+  The Apache-2.0 notice is bundled in `licenses/LAMA-APACHE-2.0.txt`.
 
 Model references:
 - https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
