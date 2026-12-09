@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QMessageBox, QPushButton, QSlider, QStatusBar, QToolBar, QVBoxLayout,
+    QWidget,
+)
+
+from app.pipeline import RetouchPipeline
+from ui.image_view import ImageView
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Retouch Studio")
+        self.resize(1440, 900)
+        self.original: np.ndarray | None = None
+        self.result: np.ndarray | None = None
+        self.source_path: Path | None = None
+        self.pipeline: RetouchPipeline | None = None
+        self._build_ui()
+        self.setAcceptDrops(True)
+
+    def _build_ui(self) -> None:
+        toolbar = QToolBar("Основные инструменты")
+        toolbar.setMovable(False)
+        self.addToolBar(toolbar)
+
+        open_action = QAction("Открыть", self)
+        open_action.triggered.connect(self.open_image)
+        toolbar.addAction(open_action)
+        self.process_action = QAction("Обработать", self)
+        self.process_action.triggered.connect(self.process_image)
+        toolbar.addAction(self.process_action)
+        self.compare_action = QAction("Оригинал", self)
+        self.compare_action.setCheckable(True)
+        self.compare_action.toggled.connect(self.show_original)
+        toolbar.addAction(self.compare_action)
+        save_action = QAction("Сохранить", self)
+        save_action.triggered.connect(self.save_image)
+        toolbar.addAction(save_action)
+
+        root = QWidget()
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+
+        left = QFrame()
+        left.setObjectName("SidePanel")
+        left.setFixedWidth(250)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(14, 14, 14, 14)
+        left_layout.addWidget(QLabel("ИНСТРУМЕНТЫ"))
+        self.heal_check = QCheckBox("Включить чистку пятен")
+        self.heal_check.setChecked(True)
+        left_layout.addWidget(self.heal_check)
+        self.smooth_check = QCheckBox("Включить сглаживание")
+        self.smooth_check.setChecked(True)
+        left_layout.addWidget(self.smooth_check)
+        left_layout.addSpacing(14)
+        self.sensitivity = self._add_slider(left_layout, "Чувствительность дефектов", 20, 45, 30)
+        self.strength = self._add_slider(left_layout, "Сила сглаживания", 0, 100, 60)
+        self.texture = self._add_slider(left_layout, "Поры / текстура", 0, 100, 45)
+        left_layout.addStretch(1)
+
+        center = QVBoxLayout()
+        self.preview = ImageView()
+        center.addWidget(self.preview, 1)
+        self.info = QLabel("Перетащите фотографию в окно или нажмите «Открыть»")
+        self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        center.addWidget(self.info)
+
+        right = QFrame()
+        right.setObjectName("SidePanel")
+        right.setFixedWidth(220)
+        right_layout = QVBoxLayout(right)
+        right_layout.addWidget(QLabel("РЕЖИМ ПРОСМОТРА"))
+        self.mask_skin = QCheckBox("Показать маску кожи")
+        self.mask_skin.toggled.connect(self.show_skin_mask)
+        right_layout.addWidget(self.mask_skin)
+        self.mask_defects = QCheckBox("Показать маску дефектов")
+        self.mask_defects.toggled.connect(self.show_defect_mask)
+        right_layout.addWidget(self.mask_defects)
+        right_layout.addStretch(1)
+
+        layout.addWidget(left)
+        layout.addLayout(center, 1)
+        layout.addWidget(right)
+        self.setCentralWidget(root)
+        self.setStatusBar(QStatusBar())
+
+    @staticmethod
+    def _add_slider(layout: QVBoxLayout, title: str, minimum: int, maximum: int, value: int) -> QSlider:
+        layout.addWidget(QLabel(title))
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(minimum, maximum)
+        slider.setValue(value)
+        label = QLabel(str(value / 10 if maximum <= 45 else value / 100))
+        slider.valueChanged.connect(
+            lambda v, target=label, scale=(10 if maximum <= 45 else 100):
+            target.setText(f"{v / scale:.2f}")
+        )
+        layout.addWidget(slider)
+        layout.addWidget(label)
+        return slider
+
+    def open_image(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Открыть фотографию", "",
+            "Изображения (*.jpg *.jpeg *.png *.tif *.tiff *.bmp)"
+        )
+        if filename:
+            self.load_image(Path(filename))
+
+    def load_image(self, path: Path) -> None:
+        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if image is None:
+            QMessageBox.warning(self, "Ошибка", "Не удалось открыть изображение.")
+            return
+        self.original = image
+        self.result = None
+        self.source_path = path
+        self.preview.set_bgr(image)
+        self.info.setText(f"{path.name} · {image.shape[1]} × {image.shape[0]}")
+        self.statusBar().showMessage("Фотография загружена")
+
+    def process_image(self) -> None:
+        if self.original is None:
+            return
+        self.process_action.setEnabled(False)
+        self.statusBar().showMessage("Обработка…")
+        try:
+            if self.pipeline is None:
+                self.pipeline = RetouchPipeline()
+            result = self.pipeline.process(
+                self.original,
+                sensitivity=self.sensitivity.value() / 10.0,
+                smoothing_enabled=self.smooth_check.isChecked(),
+                healing_enabled=self.heal_check.isChecked(),
+                smoothing_strength=self.strength.value() / 100.0,
+                texture_keep=self.texture.value() / 100.0,
+            )
+            self.result = result.image
+            self.preview.set_bgr(self.result)
+            self.compare_action.setChecked(False)
+            self.info.setText(
+                f"Обнаружено лиц: {len(result.faces)} · "
+                f"Крупных дефектов: {int(np.count_nonzero(result.large_defect_mask))}"
+            )
+            self.statusBar().showMessage("Обработка завершена")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка обработки", str(exc))
+            self.statusBar().showMessage("Обработка не выполнена")
+        finally:
+            self.process_action.setEnabled(True)
+
+    def show_original(self, checked: bool) -> None:
+        if self.original is not None:
+            self.preview.set_bgr(self.original if checked or self.result is None else self.result)
+
+    def save_image(self) -> None:
+        if self.result is None:
+            QMessageBox.information(self, "Сохранение", "Сначала обработайте фотографию.")
+            return
+        filename, selected = QFileDialog.getSaveFileName(
+            self, "Сохранить результат", "",
+            "JPEG (*.jpg *.jpeg);;PNG (*.png)"
+        )
+        if not filename:
+            return
+        ext = Path(filename).suffix.lower()
+        params = [cv2.IMWRITE_JPEG_QUALITY, 95] if ext in (".jpg", ".jpeg") else []
+        if not cv2.imwrite(filename, self.result, params):
+            QMessageBox.warning(self, "Ошибка", "Не удалось сохранить файл.")
+        else:
+            self.statusBar().showMessage(f"Сохранено: {filename}")
+
+    def _show_mask(self, attribute: str) -> None:
+        if self.original is None or self.result is None or self.pipeline is None:
+            return
+        # Masks are retained by the last pipeline call in the next UI iteration.
+        # Avoid displaying stale/incorrect masks in this initial interface build.
+        self.statusBar().showMessage("Маски будут доступны после обновления режима диагностики.")
+
+    def show_skin_mask(self, checked: bool) -> None:
+        if checked:
+            self.mask_defects.setChecked(False)
+            self._show_mask("skin_mask")
+        elif self.result is not None:
+            self.preview.set_bgr(self.result)
+
+    def show_defect_mask(self, checked: bool) -> None:
+        if checked:
+            self.mask_skin.setChecked(False)
+            self._show_mask("defect_mask")
+        elif self.result is not None:
+            self.preview.set_bgr(self.result)
+
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        urls = event.mimeData().urls()
+        if urls:
+            self.load_image(Path(urls[0].toLocalFile()))
