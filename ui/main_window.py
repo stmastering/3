@@ -214,6 +214,7 @@ class MainWindow(QMainWindow):
 
     def _on_batch_done(self, output_dir: str, succeeded: int, failed: int) -> None:
         self._set_busy(False)
+        self.progress.setValue(100)
         self.statusBar().showMessage(f"Готово: {succeeded}, ошибок: {failed}")
         QMessageBox.information(
             self, "Пакетная обработка",
@@ -223,6 +224,7 @@ class MainWindow(QMainWindow):
         self.open_action.setEnabled(not busy)
         self.process_action.setEnabled(not busy)
         self.batch_action.setEnabled(not busy)
+        self.setAcceptDrops(not busy)
 
     def show_original(self, checked: bool) -> None:
         if self.original is not None:
