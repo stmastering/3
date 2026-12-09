@@ -82,7 +82,34 @@ class RetouchPipeline:
             full_skin = np.maximum(full_skin, face.skin_mask)
 
         output = bgr_image.copy()
-        defects = self.defect_detector.detect(output, full_skin, sensitivity)
+        defect_mask = np.zeros(bgr_image.shape[:2], dtype=np.uint8)
+        small_mask = np.zeros_like(defect_mask)
+        large_mask = np.zeros_like(defect_mask)
+        components: list[tuple[int, int, int, int, int]] = []
+        # Analyze each face crop independently. This keeps robust thresholds
+        # local to each face and scales connected-component areas with crop size.
+        for face in faces:
+            left, top, right, bottom = face.crop.bounds
+            crop_image = output[top:bottom, left:right]
+            crop_skin = face.skin_mask[top:bottom, left:right]
+            crop_scale = float(np.sqrt(crop_image.shape[0] * crop_image.shape[1]) / 512.0)
+            crop_defects = self.defect_detector.detect(
+                crop_image, crop_skin, sensitivity, area_scale=crop_scale
+            )
+            defect_mask[top:bottom, left:right] = np.maximum(
+                defect_mask[top:bottom, left:right], crop_defects.mask
+            )
+            small_mask[top:bottom, left:right] = np.maximum(
+                small_mask[top:bottom, left:right], crop_defects.small_mask
+            )
+            large_mask[top:bottom, left:right] = np.maximum(
+                large_mask[top:bottom, left:right], crop_defects.large_mask
+            )
+            components.extend(
+                (x + left, y + top, w, h, area)
+                for x, y, w, h, area in crop_defects.components
+            )
+        defects = DefectResult(defect_mask, small_mask, large_mask, components)
         if healing_enabled and np.any(defects.small_mask):
             output = heal_small_defects(output, defects.small_mask)
         if healing_enabled and np.any(defects.large_mask):
