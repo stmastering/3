@@ -34,7 +34,7 @@ class LamaAdapterTests(unittest.TestCase):
         inpainter = LamaInpainter.__new__(LamaInpainter)
         inpainter.session = FakeSession()
         inpainter.output_name = "output"
-        result = inpainter.inpaint(image, mask, feather_sigma=0.0)
+        result = inpainter.inpaint(image, mask, feather_sigma=0.0, dilation_size=1)
         self.assertEqual(result.shape, image.shape)
         self.assertTrue(np.array_equal(result[mask == 0], image[mask == 0]))
         self.assertTrue(np.any(result[mask > 0] != image[mask > 0]))
