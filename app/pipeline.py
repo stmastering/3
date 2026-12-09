@@ -11,6 +11,7 @@ from app.parsing.face_parser import FaceParser
 from app.parsing.skin_mask import build_skin_mask
 from app.retouch.defect_detector import DefectDetector, DefectResult
 from app.retouch.heal import heal_small_defects
+from app.retouch.lama import LamaInpainter
 from app.retouch.smoothing import smooth_skin
 
 
@@ -51,6 +52,8 @@ class RetouchPipeline:
         self.skin_classes = parse_cfg.skin_classes
         self.feather_sigma = parse_cfg.feather_sigma
         self.defect_detector = DefectDetector()
+        self.lama_model_path = paths.lama
+        self._lama: LamaInpainter | None = None
 
     def analyze(self, bgr_image: np.ndarray) -> list[FaceAnalysis]:
         detected = self.detector.detect(bgr_image)
@@ -82,6 +85,19 @@ class RetouchPipeline:
         defects = self.defect_detector.detect(output, full_skin, sensitivity)
         if healing_enabled and np.any(defects.small_mask):
             output = heal_small_defects(output, defects.small_mask)
+        if healing_enabled and np.any(defects.large_mask):
+            if self._lama is None:
+                self._lama = LamaInpainter(self.lama_model_path)
+            # Run LaMa only on face context crops that contain large components.
+            for face in faces:
+                left, top, right, bottom = face.crop.bounds
+                crop_mask = defects.large_mask[top:bottom, left:right]
+                if not np.any(crop_mask):
+                    continue
+                output_crop = output[top:bottom, left:right]
+                output[top:bottom, left:right] = self._lama.inpaint(
+                    output_crop, crop_mask
+                )
         if smoothing_enabled and np.any(full_skin):
             output = smooth_skin(
                 output, full_skin, strength=smoothing_strength,
