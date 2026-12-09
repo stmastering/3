@@ -32,3 +32,4 @@ class ParsingConfig:
 class ModelPaths:
     detector: Path = MODELS_DIR / "detector" / "face_detection_yunet_2023mar.onnx"
     parser: Path = MODELS_DIR / "face_parser" / "resnet18_v2.onnx"
+    lama: Path = MODELS_DIR / "lama" / "lama_fp32.onnx"
