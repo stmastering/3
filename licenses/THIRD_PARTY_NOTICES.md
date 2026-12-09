@@ -1,18 +1,8 @@
 # Third-party model notices
 
-Retouch Studio bundles or can bundle the following models:
+- **SCRFD-500M ONNX** — pretrained model sourced from the InsightFace buffalo_s package, mirrored at https://huggingface.co/tonythethompson/insightface-buffalo-s-onnx . InsightFace code is MIT, but the official pretrained model terms specify non-commercial research use only. This project is personal/non-commercial; no commercial use or redistribution beyond applicable terms. The Hugging Face mirror's MIT metadata is not treated as overriding upstream model terms.
+- **BiSeNet ResNet18 v2 ONNX** — implementation code MIT, https://github.com/yakhyo/face-parsing . Weights trained on CelebAMask-HQ, whose terms/upstream README restrict use to non-commercial research. Personal/non-commercial use only.
+- **ONNX Runtime** — MIT.
+- **OpenCV** — Apache-2.0.
 
-- YuNet face detector — MIT, Copyright (c) 2020 Shiqi Yu.
-  https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
-- BiSeNet face parser implementation — MIT, Copyright (c) 2024-2026
-  Yakhyokhuja Valikhujaev.
-  https://github.com/yakhyo/face-parsing
-  Its released weights were trained on CelebAMask-HQ. The dataset terms state
-  non-commercial research use only; this project is limited to personal and
-  educational non-commercial use.
-- LaMa ONNX model/export — Apache-2.0, Copyright (c) 2021 Samsung Research.
-  Export: Carve/LaMa-ONNX.
-  https://huggingface.co/Carve/LaMa-ONNX
-
-The full license texts are in this directory. The ONNX model files are
-downloaded separately by tools/download_models.py and verified by SHA-256.
+Model files are fetched by tools/download_models.py and verified by SHA-256. No PyTorch is bundled.
