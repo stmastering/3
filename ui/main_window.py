@@ -9,7 +9,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QProgressBar, QSlider, QStatusBar, QToolBar, QVBoxLayout,
-    QWidget,
+    QWidget, QSpinBox,
 )
 
 from ui.worker import ProcessWorker
@@ -93,6 +93,12 @@ class MainWindow(QMainWindow):
         self.mask_defects = QCheckBox("Показать маску дефектов")
         self.mask_defects.toggled.connect(self.show_defect_mask)
         right_layout.addWidget(self.mask_defects)
+        right_layout.addSpacing(18)
+        right_layout.addWidget(QLabel("Качество JPEG"))
+        self.jpeg_quality = QSpinBox()
+        self.jpeg_quality.setRange(70, 100)
+        self.jpeg_quality.setValue(95)
+        right_layout.addWidget(self.jpeg_quality)
         right_layout.addStretch(1)
 
         layout.addWidget(left)
@@ -156,7 +162,10 @@ class MainWindow(QMainWindow):
             return
         self.process_action.setEnabled(False)
         self.statusBar().showMessage("Обработка…")
-        self.worker = ProcessWorker(image=self.original.copy(), params=self._processing_params())
+        self.worker = ProcessWorker(
+            image=self.original.copy(), params=self._processing_params(),
+            jpeg_quality=self.jpeg_quality.value()
+        )
         self.worker.image_ready.connect(self._on_image_ready)
         self.worker.failed.connect(self._on_worker_failed)
         self.worker.start()
@@ -185,7 +194,10 @@ class MainWindow(QMainWindow):
             return
         self.progress.setValue(0)
         self.statusBar().showMessage("Пакетная обработка…")
-        self.worker = ProcessWorker(folder=Path(folder), params=self._processing_params())
+        self.worker = ProcessWorker(
+            folder=Path(folder), params=self._processing_params(),
+            jpeg_quality=self.jpeg_quality.value()
+        )
         self.worker.progress.connect(self._on_batch_progress)
         self.worker.batch_done.connect(self._on_batch_done)
         self.worker.failed.connect(self._on_worker_failed)
@@ -216,7 +228,7 @@ class MainWindow(QMainWindow):
         if not filename:
             return
         ext = Path(filename).suffix.lower()
-        params = [cv2.IMWRITE_JPEG_QUALITY, 95] if ext in (".jpg", ".jpeg") else []
+        params = [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality.value()] if ext in (".jpg", ".jpeg") else []
         if not cv2.imwrite(filename, self.result, params):
             QMessageBox.warning(self, "Ошибка", "Не удалось сохранить файл.")
         else:
