@@ -7,6 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import onnxruntime as ort
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,93 +17,156 @@ class DetectedFace:
     score: float
 
 
-def _opencv_compatible_path(path: Path) -> str:
-    """OpenCV's Windows ONNX importer may fail on Unicode paths."""
+def _ort_path(path: Path) -> str:
+    """Return an ASCII Windows short path where possible (ORT also uses wide paths)."""
     resolved = str(path.resolve())
     if os.name != "nt" or resolved.isascii():
         return resolved
-
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    get_short_path = kernel32.GetShortPathNameW
-    get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint]
-    get_short_path.restype = ctypes.c_uint
-    required = get_short_path(resolved, None, 0)
-    if required:
-        buffer = ctypes.create_unicode_buffer(required)
-        written = get_short_path(resolved, buffer, required)
-        short_path = buffer.value if written else ""
-        if short_path and short_path.isascii():
-            return short_path
-
-    # Last resort: stage the model in an ASCII-named directory at the drive root.
-    # This avoids OpenCV's narrow-path handling even when the user profile is Unicode.
-    drive = Path(resolved).drive or "C:"
-    staging = Path(drive + "\\\\RetouchStudioModels")
-    try:
-        staging.mkdir(parents=True, exist_ok=True)
-        staged = staging / path.name
-        if not staged.is_file() or staged.stat().st_size != path.stat().st_size:
-            staged.write_bytes(path.read_bytes())
-        return str(staged)
-    except OSError as exc:
-        raise OSError(
-            "OpenCV cannot read the model from a Unicode Windows path, and "
-            "the model could not be copied to an ASCII path. Move the app to "
-            "a folder with an English-only path or grant write access to the drive root."
-        ) from exc
+    fn = kernel32.GetShortPathNameW
+    fn.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint]
+    fn.restype = ctypes.c_uint
+    size = fn(resolved, None, 0)
+    if size:
+        buf = ctypes.create_unicode_buffer(size)
+        if fn(resolved, buf, size) and buf.value.isascii():
+            return buf.value
+    return resolved
 
 
-class FaceDetector:
-    """OpenCV YuNet detector. No network access or implicit model download."""
+class SCRFDDetector:
+    """Small SCRFD-500M ONNX detector with local anchor decoding and NMS."""
 
     def __init__(
-        self,
-        model_path: str | Path,
-        score_threshold: float = 0.85,
-        nms_threshold: float = 0.30,
-        top_k: int = 5000,
-        min_face_size: int = 24,
+        self, model_path: str | Path, input_size: tuple[int, int] = (640, 640),
+        score_threshold: float = 0.50, nms_threshold: float = 0.40,
+        min_face_size: int = 24, intra_op_threads: int = 0,
     ) -> None:
         self.model_path = Path(model_path)
         if not self.model_path.is_file():
-            raise FileNotFoundError(
-                f"YuNet model not found: {self.model_path}. "
-                "Copy the licensed ONNX model into models/detector/."
-            )
-        opencv_path = _opencv_compatible_path(self.model_path)
-        self.detector = cv2.FaceDetectorYN.create(
-            opencv_path, "", (320, 320),
-            score_threshold, nms_threshold, top_k
+            raise FileNotFoundError(f"SCRFD ONNX model not found: {self.model_path}")
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        if intra_op_threads > 0:
+            opts.intra_op_num_threads = intra_op_threads
+        self.session = ort.InferenceSession(
+            _ort_path(self.model_path), sess_options=opts,
+            providers=["CPUExecutionProvider"],
         )
+        self.input = self.session.get_inputs()[0]
+        self.input_name = self.input.name
+        shape = self.input.shape
+        if len(shape) != 4 or shape[1] not in (3, "3"):
+            raise ValueError(f"Unsupported SCRFD input shape: {shape}")
+        self.input_size = input_size
+        self.score_threshold = score_threshold
+        self.nms_threshold = nms_threshold
         self.min_face_size = min_face_size
+        self.output_names = [x.name for x in self.session.get_outputs()]
+
+    @staticmethod
+    def _flat(output: np.ndarray, width: int) -> np.ndarray:
+        value = np.asarray(output)
+        value = np.squeeze(value)
+        if value.ndim == 1:
+            value = value.reshape(-1, width)
+        elif value.ndim == 2 and value.shape[-1] != width and value.shape[0] == width:
+            value = value.T
+        if value.ndim != 2 or value.shape[-1] != width:
+            raise ValueError(f"Unexpected SCRFD output tensor shape {np.asarray(output).shape}")
+        return value.astype(np.float32, copy=False)
+
+    def _decode(self, outputs: list[np.ndarray], scale: float,
+                original_size: tuple[int, int]) -> list[DetectedFace]:
+        grouped: dict[int, dict[int, np.ndarray]] = {1: {}, 4: {}, 10: {}}
+        for output in outputs:
+            arr = np.asarray(output)
+            squeezed = np.squeeze(arr)
+            if squeezed.ndim == 1:
+                width = 1
+            elif squeezed.ndim == 2:
+                width = 1 if squeezed.shape[-1] == 1 or squeezed.shape[0] == 1 else squeezed.shape[-1]
+            else:
+                continue
+            if width not in grouped:
+                continue
+            flat = self._flat(arr, width)
+            n = flat.shape[0]
+            stride = next((s for s in (8, 16, 32) if n == (self.input_size[0] // s) * (self.input_size[1] // s) * 2), None)
+            if stride is not None:
+                grouped[width][stride] = flat
+
+        boxes, scores, points = [], [], []
+        ih, iw = self.input_size[1], self.input_size[0]
+        for stride in (8, 16, 32):
+            score_arr = grouped[1].get(stride)
+            box_arr = grouped[4].get(stride)
+            if score_arr is None or box_arr is None:
+                continue
+            gh, gw = ih // stride, iw // stride
+            centers = np.stack(np.meshgrid(np.arange(gw), np.arange(gh)), axis=-1).astype(np.float32)
+            centers = (centers.reshape(-1, 2) * stride).repeat(2, axis=0)
+            score = score_arr.reshape(-1)
+            dist = box_arr.reshape(-1, 4) * stride
+            xy1 = centers - dist[:, :2]
+            xy2 = centers + dist[:, 2:]
+            boxes.append(np.concatenate((xy1, xy2), axis=1))
+            scores.append(score)
+            kp = grouped[10].get(stride)
+            if kp is not None:
+                points.append((centers[:, None, :] + kp.reshape(-1, 5, 2) * stride))
+            else:
+                points.append(np.zeros((len(score), 5, 2), dtype=np.float32))
+
+        if not boxes:
+            raise RuntimeError("SCRFD outputs did not match expected stride/anchor layout.")
+        boxes = np.concatenate(boxes) / scale
+        scores = np.concatenate(scores)
+        points = np.concatenate(points) / scale
+        h, w = original_size
+        boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, w)
+        boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, h)
+        valid = np.where(scores >= self.score_threshold)[0]
+        if not len(valid):
+            return []
+        xywh = boxes[valid].copy()
+        xywh[:, 2:] -= xywh[:, :2]
+        keep_local = cv2.dnn.NMSBoxes(
+            xywh.tolist(), scores[valid].tolist(),
+            self.score_threshold, self.nms_threshold
+        )
+        if len(keep_local) == 0:
+            return []
+        keep = valid[np.asarray(keep_local).reshape(-1)]
+        results = []
+        for i in keep:
+            x1, y1, x2, y2 = boxes[i]
+            if min(x2 - x1, y2 - y1) < self.min_face_size:
+                continue
+            results.append(DetectedFace(
+                bbox=(int(x1), int(y1), int(x2), int(y2)),
+                landmarks=points[i].astype(np.float32),
+                score=float(scores[i]),
+            ))
+        return results
 
     def detect(self, image: np.ndarray) -> list[DetectedFace]:
-        if image is None or image.size == 0:
-            raise ValueError("Input image is empty.")
-        if image.ndim != 3 or image.shape[2] != 3:
-            raise ValueError("Expected a BGR color image with 3 channels.")
+        if image is None or image.size == 0 or image.ndim != 3 or image.shape[2] != 3:
+            raise ValueError("Expected a non-empty BGR image with 3 channels.")
+        h, w = image.shape[:2]
+        target_w, target_h = self.input_size
+        scale = min(target_w / w, target_h / h)
+        resized = cv2.resize(image, (int(round(w * scale)), int(round(h * scale))))
+        canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
+        rh, rw = resized.shape[:2]
+        canvas[:rh, :rw] = resized
+        tensor = cv2.dnn.blobFromImage(
+            canvas, 1.0 / 128.0, self.input_size,
+            (127.5, 127.5, 127.5), swapRB=True,
+        )
+        outputs = self.session.run(self.output_names, {self.input_name: tensor})
+        return self._decode(outputs, scale, (h, w))
 
-        height, width = image.shape[:2]
-        self.detector.setInputSize((width, height))
-        _, faces = self.detector.detect(image)
-        if faces is None:
-            return []
 
-        results: list[DetectedFace] = []
-        for row in faces:
-            x, y, w, h = (float(v) for v in row[:4])
-            if min(w, h) < self.min_face_size:
-                continue
-            x1 = max(0, int(np.floor(x)))
-            y1 = max(0, int(np.floor(y)))
-            x2 = min(width, int(np.ceil(x + w)))
-            y2 = min(height, int(np.ceil(y + h)))
-            landmarks = np.asarray(row[4:14], dtype=np.float32).reshape(5, 2)
-            results.append(
-                DetectedFace(
-                    bbox=(x1, y1, x2, y2),
-                    landmarks=landmarks,
-                    score=float(row[14]),
-                )
-            )
-        return results
+# Compatibility alias for existing pipeline/UI imports.
+FaceDetector = SCRFDDetector
