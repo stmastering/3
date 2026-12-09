@@ -33,7 +33,22 @@ Upstream release SHA-256:
 The parser adapter follows upstream ONNX inference preprocessing and expects
 19 output classes. Input is RGB 512x512 with ImageNet mean/std normalization.
 
-## Large-defect inpainting
+## Large-defect inpainting — LaMa ONNX
 
-LaMa is not bundled yet. It will only be integrated after its exact checkpoint
-and applicable license/redistribution terms are pinned and documented.
+Expected path: `lama/lama_fp32.onnx`
+
+Pinned download:
+https://huggingface.co/Carve/LaMa-ONNX/resolve/a3ee2fca54baebec351b8fa7786154ffa7555aa6/lama_fp32.onnx
+
+SHA-256:
+`1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6`
+
+- Model and ONNX export license: Apache-2.0.
+- Export: Carve/LaMa-ONNX, FP32 export, ONNX opset 17.
+- Fixed input: RGB image [1,3,512,512], float32 in 0..1.
+- Mask: [1,1,512,512], float32; 1 means fill, 0 means preserve.
+- Output: [1,3,512,512], float32 in 0..255.
+- Runtime: ONNX Runtime CPU; no PyTorch dependency.
+
+LaMa is loaded lazily and called only for large defect components. Each call
+uses the relevant face context crop, not the full photograph.
