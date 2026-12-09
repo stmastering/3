@@ -31,4 +31,4 @@ class ParsingConfig:
 @dataclass(frozen=True, slots=True)
 class ModelPaths:
     detector: Path = MODELS_DIR / "detector" / "face_detection_yunet_2023mar.onnx"
-    parser: Path = MODELS_DIR / "face_parser" / "bisenet_celebamask_hq.onnx"
+    parser: Path = MODELS_DIR / "face_parser" / "resnet18_v2.onnx"
