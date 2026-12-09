@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+build/
+dist/
+*.spec.bak
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+RetouchStudio_Output/
+stage1_face_*_skin_mask.png
+models/**/*.onnx
+models/**/*.pt
+!models/README.md
