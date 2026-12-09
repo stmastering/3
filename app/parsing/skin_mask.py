@@ -29,9 +29,8 @@ def build_skin_mask(
     binary = np.isin(labels, np.asarray(skin_classes, dtype=labels.dtype))
     crop_mask = binary.astype(np.uint8) * 255
 
-    # Fill tiny holes in the segmented skin, without expanding into other classes.
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    crop_mask = cv2.morphologyEx(crop_mask, cv2.MORPH_CLOSE, kernel)
+    # Do not morphologically close the semantic labels: a small eye, brow,
+    # lip or glasses region must never be filled into the skin mask.
     if feather_sigma > 0:
         ksize = max(3, int(round(feather_sigma * 6)) | 1)
         crop_mask = cv2.GaussianBlur(crop_mask, (ksize, ksize), feather_sigma)
