@@ -14,11 +14,12 @@ class ProcessWorker(QThread):
     batch_done = Signal(str, int, int)
     failed = Signal(str)
 
-    def __init__(self, image=None, params=None, folder: Path | None = None):
+    def __init__(self, image=None, params=None, folder: Path | None = None, jpeg_quality: int = 95):
         super().__init__()
         self.image = image
         self.params = params or {}
         self.folder = folder
+        self.jpeg_quality = max(70, min(100, int(jpeg_quality)))
 
     def run(self) -> None:
         try:
@@ -47,7 +48,11 @@ class ProcessWorker(QThread):
                     try:
                         result = pipeline.process(image, **self.params)
                         destination = output_dir / path.name
-                        if cv2.imwrite(str(destination), result.image):
+                        save_params = (
+                            [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
+                            if path.suffix.lower() in {".jpg", ".jpeg"} else []
+                        )
+                        if cv2.imwrite(str(destination), result.image, save_params):
                             succeeded += 1
                         else:
                             failed += 1
