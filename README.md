@@ -10,7 +10,7 @@ Offline-first desktop portrait retouching application for Windows x64.
 - [x] Stage 4 foundation: dark PySide6 UI, drag-and-drop, before/original toggle, sliders, mask overlays and save.
 - [x] Stage 5 foundation: background batch processing with progress and output folder.
 - [ ] Portrait quality validation and tuning (requires real model inference on representative photos).
-- [ ] LaMa large-defect inpainting.
+- [x] LaMa ONNX adapter for large components (lazy CPU load, face-context crops).
 - [ ] Stage 6: final Windows onedir build and clean-machine verification.
 
 ## Setup
@@ -66,14 +66,16 @@ models are included from the local `models/` folder.
   The exact ONNX release is pinned by SHA-256 in `tools/download_models.py`.
 - **OpenCV:** Apache-2.0.
 - **ONNX Runtime:** MIT.
-- **LaMa:** not integrated yet; exact checkpoint and terms must be verified
-  before distribution.
+- **LaMa ONNX:** Apache-2.0 model/export from Carve, pinned to a Hugging Face
+  revision and SHA-256 in `tools/download_models.py`. Loaded only when a face
+  crop contains a large defect component. The model file is about 208 MB.
 
 Model references:
 - https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
 - https://github.com/yakhyo/face-parsing
 - https://github.com/yakhyo/face-parsing/releases/tag/weights
 - https://github.com/switchablenorms/CelebAMask-HQ
+- https://huggingface.co/Carve/LaMa-ONNX
 
 ## Controls
 
@@ -84,6 +86,8 @@ Model references:
 - **Show masks:** overlays the semantic skin mask or detected defect candidates.
 - **Batch:** processes supported images in a selected folder and writes to
   `RetouchStudio_Output` without modifying originals.
+- **Large defects:** LaMa runs only when a component exceeds the configured
+  maximum area and only on the corresponding face context crop.
 
 ## Technical notes
 
