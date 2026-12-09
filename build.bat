@@ -10,11 +10,28 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 
+if not exist "models\detector\face_detection_yunet_2023mar.onnx" (
+  echo Missing YuNet model. Run download_models.bat first.
+  exit /b 1
+)
+if not exist "models\face_parser\resnet18_v2.onnx" (
+  echo Missing BiSeNet parser model. Run download_models.bat first.
+  exit /b 1
+)
+
 call ".venv\Scripts\activate.bat"
 python -m PyInstaller --noconfirm --clean retouch.spec
 if errorlevel 1 exit /b 1
 
+if not exist "dist\RetouchStudio\_internal\models\detector\face_detection_yunet_2023mar.onnx" (
+  echo ERROR: YuNet model was not bundled.
+  exit /b 1
+)
+if not exist "dist\RetouchStudio\_internal\models\face_parser\resnet18_v2.onnx" (
+  echo ERROR: BiSeNet model was not bundled.
+  exit /b 1
+)
+
 echo.
-echo Build finished. Distribution: dist\RetouchStudio\
-echo Copy verified model files into dist\RetouchStudio\models\ before testing.
+echo Build finished. Offline distribution: dist\RetouchStudio\
 endlocal
