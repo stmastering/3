@@ -4,15 +4,16 @@ Offline-first desktop portrait retouching application for Windows x64.
 
 ## Development status
 
-- [x] Stage 1 foundation: YuNet face detection, context crops, BiSeNet ONNX adapter and full-frame skin masks.
-- [x] Stage 2 foundation: DoG defect candidates, connected-component classification and OpenCV Telea healing for small defects.
-- [ ] Stage 2 validation: portrait dataset, false-positive tuning and LaMa integration for large defects.
-- [ ] Stage 3: texture-preserving skin smoothing.
-- [ ] Stage 4: desktop UI and before/after.
-- [ ] Stage 5: batch processing.
-- [ ] Stage 6: Windows packaging and clean-machine verification.
+- [x] Stage 1: YuNet face detection, context crops, BiSeNet ONNX adapter and full-frame skin masks.
+- [x] Stage 2 foundation: DoG defect candidates, component classification and Telea healing for small defects.
+- [x] Stage 3 foundation: guided-filter smoothing with texture retention.
+- [x] Stage 4 foundation: dark PySide6 UI, drag-and-drop, before/original toggle, sliders, mask overlays and save.
+- [x] Stage 5 foundation: background batch processing with progress and output folder.
+- [ ] Portrait quality validation and tuning (requires real model inference on representative photos).
+- [ ] LaMa large-defect inpainting.
+- [ ] Stage 6: final Windows onedir build and clean-machine verification.
 
-## Stage 1/2 setup
+## Setup
 
 Python 3.11 x64 is recommended.
 
@@ -23,55 +24,76 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Place the YuNet ONNX model at `models/detector/face_detection_yunet_2023mar.onnx`.
-Place the BiSeNet model at `models/face_parser/resnet18_v2.onnx`.
+Download the model files explicitly and verify their SHA-256 checksums:
 
-The parser adapter follows the upstream preprocessing exactly: RGB, 512x512,
-float32, ImageNet mean/std normalization. It uses the 19-class output map.
-The v2 weights are preferred because the upstream project fixed left/right
-label assignment in those weights.
+```powershell
+download_models.bat
+```
 
-The application never downloads models. Missing or incompatible model files
-produce an actionable error instead of silently substituting a network download.
+This is a developer setup action. The application never downloads models,
+and the first application launch makes no network requests.
+
+Run the application:
+
+```powershell
+python main.py
+```
+
+Run unit tests:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Build Windows x64 onedir distribution:
+
+```powershell
+build.bat
+```
+
+The build output is placed in `dist/RetouchStudio/`. The two verified ONNX
+models are included from the local `models/` folder.
 
 ## Model licensing and provenance
 
-- **YuNet:** OpenCV Zoo model directory is MIT licensed. Keep the upstream
-  license with redistributed model files.
-- **BiSeNet implementation:** MIT. The released weights were trained on
-  CelebAMask-HQ, which the upstream project describes as non-commercial
-  research only. This fits this personal, educational, non-commercial project.
-  Do not use these weights commercially. Keep upstream attribution and terms.
-- **LaMa:** not bundled yet. Before integration, pin the exact checkpoint,
-  source URL, checksum and redistribution/use terms.
-- **OpenCV:** Apache-2.0; **ONNX Runtime:** MIT.
+- **YuNet:** OpenCV Zoo model directory is MIT licensed. The exact model is
+  pinned by SHA-256 in `tools/download_models.py`. Include its upstream
+  MIT notice when redistributing.
+- **BiSeNet implementation:** MIT. Released ResNet18 v2 ONNX weights were
+  trained on CelebAMask-HQ. The upstream project explicitly states that
+  CelebAMask-HQ is for non-commercial research purposes only. This matches
+  this personal/educational project; do not use the weights commercially.
+  The exact ONNX release is pinned by SHA-256 in `tools/download_models.py`.
+- **OpenCV:** Apache-2.0.
+- **ONNX Runtime:** MIT.
+- **LaMa:** not integrated yet; exact checkpoint and terms must be verified
+  before distribution.
 
-Upstream references:
+Model references:
 - https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
 - https://github.com/yakhyo/face-parsing
 - https://github.com/yakhyo/face-parsing/releases/tag/weights
 - https://github.com/switchablenorms/CelebAMask-HQ
 
-## Stage 1 API
+## Controls
 
-`FaceDetector.detect(image)` returns face boxes and five landmarks.
-`FaceCrop.from_bbox(...)` creates a context crop with configurable margin.
-`FaceParser.parse(crop)` returns a CelebAMask-HQ label map.
-`build_skin_mask(...)` maps skin, nose and neck labels into a feathered
-full-frame mask while excluding all other semantic classes.
+- **Sensitivity:** 2.0–4.5; higher values suppress more subtle candidates.
+- **Smoothing strength:** 0–100%; limits smoothing to the semantic skin mask.
+- **Pores / texture:** 0–100%; higher values restore more high-frequency detail.
+- **Clean spots / smoothing:** can be enabled independently.
+- **Show masks:** overlays the semantic skin mask or detected defect candidates.
+- **Batch:** processes supported images in a selected folder and writes to
+  `RetouchStudio_Output` without modifying originals.
 
-## Stage 2 API
+## Technical notes
 
-`DefectDetector.detect(image, skin_mask, sensitivity)` returns a defect mask,
-small-defect mask and large-defect mask. Small components are healed with
-OpenCV Telea; large components are retained for the later LaMa path.
+The face parser uses the upstream BiSeNet ONNX preprocessing: RGB, 512x512,
+float32, ImageNet mean/std normalization and 19 semantic classes. Skin uses
+CelebAMask-HQ labels 1 (skin), 10 (nose) and 14 (neck); all other classes are
+excluded. Semantic labels are not morphologically closed, so small eye, brow,
+lip and glasses regions are not accidentally filled into the skin mask.
 
-## Tests
-
-```powershell
-python -m unittest discover -s tests -v
-python -m tests.test_stage1 path\to\portrait.jpg
-```
-
-The smoke test requires both model files locally. No end-to-end accuracy or
-performance claim is made until real portrait validation has been run.
+The current defect detector and smoothing implementation are algorithmic
+foundations, not a claim of production-level retouch quality. No CPU timing
+or visual-quality target is claimed until validation on representative
+portraits has been completed.
