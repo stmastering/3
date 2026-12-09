@@ -240,6 +240,8 @@ class MainWindow(QMainWindow):
         )
         if not filename:
             return
+        if not Path(filename).suffix:
+            filename += ".jpg" if selected.startswith("JPEG") else ".png"
         ext = Path(filename).suffix.lower()
         params = [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality.value()] if ext in (".jpg", ".jpeg") else []
         if not cv2.imwrite(filename, self.result, params):
