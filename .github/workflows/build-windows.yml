@@ -37,9 +37,8 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path "dist/RetouchStudio/RetouchStudio.exe")) { throw "EXE missing" }
-          if (!(Test-Path "dist/RetouchStudio/_internal/models/detector/face_detection_yunet_2023mar.onnx")) { throw "YuNet missing" }
+          if (!(Test-Path "dist/RetouchStudio/_internal/models/detector/scrfd_500m.onnx")) { throw "SCRFD missing" }
           if (!(Test-Path "dist/RetouchStudio/_internal/models/face_parser/resnet18_v2.onnx")) { throw "BiSeNet missing" }
-          if (!(Test-Path "dist/RetouchStudio/_internal/models/lama/lama_fp32.onnx")) { throw "LaMa missing" }
       - name: Upload Windows x64 distribution
         uses: actions/upload-artifact@v4
         with:
