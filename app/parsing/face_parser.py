@@ -10,9 +10,13 @@ import onnxruntime as ort
 class FaceParser:
     """ONNX adapter for a BiSeNet CelebAMask-HQ semantic segmentation export.
 
-    Expected input: float32 NCHW RGB, normalized to [0, 1], shape 1x3x512x512.
+    Preprocessing follows face-parsing.PyTorch/test.py:
+    RGB float32 NCHW with ImageNet mean/std normalization.
     Expected output: logits/probabilities NCHW or NHW with 19 classes.
     """
+
+    _MEAN = np.asarray((0.485, 0.456, 0.406), dtype=np.float32)[None, :, None, None]
+    _STD = np.asarray((0.229, 0.224, 0.225), dtype=np.float32)[None, :, None, None]
 
     def __init__(
         self,
@@ -47,9 +51,11 @@ class FaceParser:
         resized = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_LINEAR)
         tensor = resized.astype(np.float32) / 255.0
         tensor = np.transpose(tensor, (2, 0, 1))[None, ...]
+        tensor = (tensor - self._MEAN) / self._STD
 
-        output = self.session.run([self.output_name], {self.input_name: tensor})[0]
-        output = np.asarray(output)
+        output = np.asarray(
+            self.session.run([self.output_name], {self.input_name: tensor})[0]
+        )
         if output.ndim == 4:
             if output.shape[1] == 19:
                 labels = np.argmax(output[0], axis=0)
