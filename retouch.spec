@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_all
 
 root = Path(SPECPATH)
 datas = []
-for folder in ("models",):
+for folder in ("models", "licenses"):
     source = root / folder
     if source.exists():
         datas.append((str(source), folder))
