@@ -97,7 +97,7 @@ class LamaInpainter:
         rgb_fill = np.clip(output[0].transpose(1, 2, 0), 0, 255).astype(np.uint8)
         rgb_fill = rgb_fill[top:top + resized_h, left:left + resized_w]
         width, height = original_size
-        interpolation = cv2.INTER_CUBIC if resized_w < width or resized_h < height else cv2.INTER_AREA
+        interpolation = cv2.INTER_CUBIC if resized_w > width or resized_h > height else cv2.INTER_AREA
         rgb_fill = cv2.resize(rgb_fill, (width, height), interpolation=interpolation)
         bgr_fill = cv2.cvtColor(rgb_fill, cv2.COLOR_RGB2BGR)
 
