@@ -25,6 +25,8 @@ class MainWindow(QMainWindow):
         self.result: np.ndarray | None = None
         self.source_path: Path | None = None
         self.pipeline: RetouchPipeline | None = None
+        self.last_skin_mask: np.ndarray | None = None
+        self.last_defect_mask: np.ndarray | None = None
         self._build_ui()
         self.setAcceptDrops(True)
 
@@ -148,11 +150,13 @@ class MainWindow(QMainWindow):
                 texture_keep=self.texture.value() / 100.0,
             )
             self.result = result.image
+            self.last_skin_mask = result.skin_mask
+            self.last_defect_mask = result.defect_mask
             self.preview.set_bgr(self.result)
             self.compare_action.setChecked(False)
+            face_status = f"Обнаружено лиц: {len(result.faces)}" if result.faces else "Лицо не распознано — ретушь не применена"
             self.info.setText(
-                f"Обнаружено лиц: {len(result.faces)} · "
-                f"Крупных дефектов: {int(np.count_nonzero(result.large_defect_mask))}"
+                f"{face_status} · Крупных дефектов: {int(np.count_nonzero(result.large_defect_mask))}"
             )
             self.statusBar().showMessage("Обработка завершена")
         except Exception as exc:
@@ -183,11 +187,21 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Сохранено: {filename}")
 
     def _show_mask(self, attribute: str) -> None:
-        if self.original is None or self.result is None or self.pipeline is None:
+        if self.original is None or self.result is None:
             return
-        # Masks are retained by the last pipeline call in the next UI iteration.
-        # Avoid displaying stale/incorrect masks in this initial interface build.
-        self.statusBar().showMessage("Маски будут доступны после обновления режима диагностики.")
+        mask = self.last_skin_mask if attribute == "skin_mask" else self.last_defect_mask
+        if mask is None:
+            self.statusBar().showMessage("Сначала выполните обработку.")
+            return
+        overlay = self.original.astype(np.float32)
+        tint = np.zeros_like(overlay)
+        if attribute == "skin_mask":
+            tint[:, :, 1] = 255
+        else:
+            tint[:, :, 2] = 255
+        alpha = (mask.astype(np.float32) / 255.0 * 0.48)[..., None]
+        display = np.clip(overlay * (1.0 - alpha) + tint * alpha, 0, 255).astype(np.uint8)
+        self.preview.set_bgr(display)
 
     def show_skin_mask(self, checked: bool) -> None:
         if checked:
