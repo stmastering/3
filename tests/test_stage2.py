@@ -27,6 +27,12 @@ class Stage2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             DefectDetector().detect(image, mask, sensitivity=5.0)
 
+    def test_area_scale_must_be_positive(self):
+        image = np.zeros((32, 32, 3), dtype=np.uint8)
+        mask = np.full((32, 32), 255, dtype=np.uint8)
+        with self.assertRaises(ValueError):
+            DefectDetector().detect(image, mask, area_scale=0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
