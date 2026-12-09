@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,8 +12,44 @@ import numpy as np
 @dataclass(frozen=True, slots=True)
 class DetectedFace:
     bbox: tuple[int, int, int, int]
-    landmarks: np.ndarray  # shape (5, 2), source-image coordinates
+    landmarks: np.ndarray
     score: float
+
+
+def _opencv_compatible_path(path: Path) -> str:
+    """OpenCV's Windows ONNX importer may fail on Unicode paths."""
+    resolved = str(path.resolve())
+    if os.name != "nt" or resolved.isascii():
+        return resolved
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_short_path = kernel32.GetShortPathNameW
+    get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint]
+    get_short_path.restype = ctypes.c_uint
+    required = get_short_path(resolved, None, 0)
+    if required:
+        buffer = ctypes.create_unicode_buffer(required)
+        written = get_short_path(resolved, buffer, required)
+        short_path = buffer.value if written else ""
+        if short_path and short_path.isascii():
+            return short_path
+
+    # Last resort: stage the model in an ASCII-named directory at the drive root.
+    # This avoids OpenCV's narrow-path handling even when the user profile is Unicode.
+    drive = Path(resolved).drive or "C:"
+    staging = Path(drive + "\\\\RetouchStudioModels")
+    try:
+        staging.mkdir(parents=True, exist_ok=True)
+        staged = staging / path.name
+        if not staged.is_file() or staged.stat().st_size != path.stat().st_size:
+            staged.write_bytes(path.read_bytes())
+        return str(staged)
+    except OSError as exc:
+        raise OSError(
+            "OpenCV cannot read the model from a Unicode Windows path, and "
+            "the model could not be copied to an ASCII path. Move the app to "
+            "a folder with an English-only path or grant write access to the drive root."
+        ) from exc
 
 
 class FaceDetector:
@@ -31,8 +69,9 @@ class FaceDetector:
                 f"YuNet model not found: {self.model_path}. "
                 "Copy the licensed ONNX model into models/detector/."
             )
+        opencv_path = _opencv_compatible_path(self.model_path)
         self.detector = cv2.FaceDetectorYN.create(
-            str(self.model_path), "", (320, 320),
+            opencv_path, "", (320, 320),
             score_threshold, nms_threshold, top_k
         )
         self.min_face_size = min_face_size
