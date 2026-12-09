@@ -17,6 +17,11 @@ MODELS = [
         "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx",
         "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16",
     ),
+    (
+        "models/lama/lama_fp32.onnx",
+        "https://huggingface.co/Carve/LaMa-ONNX/resolve/a3ee2fca54baebec351b8fa7786154ffa7555aa6/lama_fp32.onnx",
+        "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+    ),
 ]
 
 
