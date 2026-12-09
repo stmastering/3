@@ -1,0 +1,49 @@
+name: Windows portable build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: retouch-windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Download and verify offline models
+        run: |
+          python tools/download_models.py
+          python tools/verify_models.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build PyInstaller onedir distribution
+        run: python -m PyInstaller --noconfirm --clean retouch.spec
+      - name: Verify executable and model payload
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/RetouchStudio/RetouchStudio.exe")) { throw "EXE missing" }
+          if (!(Test-Path "dist/RetouchStudio/_internal/models/detector/face_detection_yunet_2023mar.onnx")) { throw "YuNet missing" }
+          if (!(Test-Path "dist/RetouchStudio/_internal/models/face_parser/resnet18_v2.onnx")) { throw "BiSeNet missing" }
+          if (!(Test-Path "dist/RetouchStudio/_internal/models/lama/lama_fp32.onnx")) { throw "LaMa missing" }
+      - name: Upload Windows x64 distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetouchStudio-Windows-x64
+          path: dist/RetouchStudio/
+          if-no-files-found: error
+          retention-days: 14
