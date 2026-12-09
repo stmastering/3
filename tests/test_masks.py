@@ -33,9 +33,9 @@ class Stage1MaskTests(unittest.TestCase):
         self.assertEqual(mask.shape, image.shape[:2])
         self.assertEqual(mask.dtype, np.uint8)
         self.assertEqual(int(mask[0, 0]), 0)
-        self.assertEqual(int(mask[4, 4]), 0)  # eyebrow label 2 excluded
-        self.assertEqual(int(mask[3, 3]), 255)  # skin label 1 included
-        self.assertEqual(int(mask[8, 8]), 255)  # nose label 10 included
+        self.assertEqual(int(mask[14, 14]), 0)  # eyebrow label 2 excluded
+        self.assertEqual(int(mask[13, 13]), 255)  # skin label 1 included
+        self.assertEqual(int(mask[18, 18]), 255)  # nose label 10 included
 
 
 if __name__ == "__main__":
