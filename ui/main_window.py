@@ -8,11 +8,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QSlider, QStatusBar, QToolBar, QVBoxLayout,
+    QMessageBox, QProgressBar, QSlider, QStatusBar, QToolBar, QVBoxLayout,
     QWidget,
 )
 
-from app.pipeline import RetouchPipeline
+from ui.worker import ProcessWorker
 from ui.image_view import ImageView
 
 
@@ -24,7 +24,7 @@ class MainWindow(QMainWindow):
         self.original: np.ndarray | None = None
         self.result: np.ndarray | None = None
         self.source_path: Path | None = None
-        self.pipeline: RetouchPipeline | None = None
+        self.worker: ProcessWorker | None = None
         self.last_skin_mask: np.ndarray | None = None
         self.last_defect_mask: np.ndarray | None = None
         self._build_ui()
@@ -48,6 +48,9 @@ class MainWindow(QMainWindow):
         save_action = QAction("Сохранить", self)
         save_action.triggered.connect(self.save_image)
         toolbar.addAction(save_action)
+        batch_action = QAction("Пакетная обработка", self)
+        batch_action.triggered.connect(self.start_batch)
+        toolbar.addAction(batch_action)
 
         root = QWidget()
         layout = QHBoxLayout(root)
@@ -96,7 +99,13 @@ class MainWindow(QMainWindow):
         layout.addLayout(center, 1)
         layout.addWidget(right)
         self.setCentralWidget(root)
-        self.setStatusBar(QStatusBar())
+        status = QStatusBar()
+        self.setStatusBar(status)
+        self.progress = QProgressBar()
+        self.progress.setFixedWidth(180)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        status.addPermanentWidget(self.progress)
 
     @staticmethod
     def _add_slider(layout: QVBoxLayout, title: str, minimum: int, maximum: int, value: int) -> QSlider:
@@ -133,38 +142,65 @@ class MainWindow(QMainWindow):
         self.info.setText(f"{path.name} · {image.shape[1]} × {image.shape[0]}")
         self.statusBar().showMessage("Фотография загружена")
 
+    def _processing_params(self) -> dict:
+        return {
+            "sensitivity": self.sensitivity.value() / 10.0,
+            "smoothing_enabled": self.smooth_check.isChecked(),
+            "healing_enabled": self.heal_check.isChecked(),
+            "smoothing_strength": self.strength.value() / 100.0,
+            "texture_keep": self.texture.value() / 100.0,
+        }
+
     def process_image(self) -> None:
-        if self.original is None:
+        if self.original is None or (self.worker is not None and self.worker.isRunning()):
             return
         self.process_action.setEnabled(False)
         self.statusBar().showMessage("Обработка…")
-        try:
-            if self.pipeline is None:
-                self.pipeline = RetouchPipeline()
-            result = self.pipeline.process(
-                self.original,
-                sensitivity=self.sensitivity.value() / 10.0,
-                smoothing_enabled=self.smooth_check.isChecked(),
-                healing_enabled=self.heal_check.isChecked(),
-                smoothing_strength=self.strength.value() / 100.0,
-                texture_keep=self.texture.value() / 100.0,
-            )
-            self.result = result.image
-            self.last_skin_mask = result.skin_mask
-            self.last_defect_mask = result.defect_mask
-            self.preview.set_bgr(self.result)
-            self.compare_action.setChecked(False)
-            face_status = f"Обнаружено лиц: {len(result.faces)}" if result.faces else "Лицо не распознано — ретушь не применена"
-            self.info.setText(
-                f"{face_status} · Крупных дефектов: {int(np.count_nonzero(result.large_defect_mask))}"
-            )
-            self.statusBar().showMessage("Обработка завершена")
-        except Exception as exc:
-            QMessageBox.critical(self, "Ошибка обработки", str(exc))
-            self.statusBar().showMessage("Обработка не выполнена")
-        finally:
-            self.process_action.setEnabled(True)
+        self.worker = ProcessWorker(image=self.original.copy(), params=self._processing_params())
+        self.worker.image_ready.connect(self._on_image_ready)
+        self.worker.failed.connect(self._on_worker_failed)
+        self.worker.start()
 
+    def _on_image_ready(self, image, skin_mask, defect_mask, face_count: int) -> None:
+        self.result = image
+        self.last_skin_mask = skin_mask
+        self.last_defect_mask = defect_mask
+        self.preview.set_bgr(self.result)
+        self.compare_action.setChecked(False)
+        status = f"Обнаружено лиц: {face_count}" if face_count else "Лицо не распознано — ретушь не применена"
+        self.info.setText(status)
+        self.statusBar().showMessage("Обработка завершена")
+        self.process_action.setEnabled(True)
+
+    def _on_worker_failed(self, message: str) -> None:
+        QMessageBox.critical(self, "Ошибка обработки", message)
+        self.statusBar().showMessage("Обработка не выполнена")
+        self.process_action.setEnabled(True)
+
+    def start_batch(self) -> None:
+        if self.worker is not None and self.worker.isRunning():
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Выберите папку с фотографиями")
+        if not folder:
+            return
+        self.progress.setValue(0)
+        self.statusBar().showMessage("Пакетная обработка…")
+        self.worker = ProcessWorker(folder=Path(folder), params=self._processing_params())
+        self.worker.progress.connect(self._on_batch_progress)
+        self.worker.batch_done.connect(self._on_batch_done)
+        self.worker.failed.connect(self._on_worker_failed)
+        self.worker.start()
+
+    def _on_batch_progress(self, current: int, total: int, filename: str) -> None:
+        self.progress.setValue(int(current * 100 / max(total, 1)))
+        self.statusBar().showMessage(f"Обработка {current}/{total}: {filename}")
+
+    def _on_batch_done(self, output_dir: str, succeeded: int, failed: int) -> None:
+        self.statusBar().showMessage(f"Готово: {succeeded}, ошибок: {failed}")
+        QMessageBox.information(
+            self, "Пакетная обработка",
+            f"Успешно: {succeeded}\\nОшибок: {failed}\\nРезультаты: {output_dir}"
+        )
     def show_original(self, checked: bool) -> None:
         if self.original is not None:
             self.preview.set_bgr(self.original if checked or self.result is None else self.result)
