@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+# Allow direct execution as `python tools/verify_models.py` from repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from app.config import ModelPaths
 from app.detection.face_detector import FaceDetector
 from app.parsing.face_parser import FaceParser
